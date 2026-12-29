@@ -26,6 +26,8 @@ import cv2
 import matplotlib.pyplot as plt
 import numpy as np
 
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
+
 
 def compute_local_statistics(img: np.ndarray, window_size: int):
     """
@@ -63,22 +65,6 @@ def adaptive_local_statistics_threshold(
     """
     Perform Adaptive Thresholding using Local Statistics.
 
-    Parameters
-    ----------
-    img : np.ndarray
-        Grayscale input image (uint8).
-    window_size : int
-        Odd neighborhood size k for k x k window S_xy.
-    a : float
-        Weight for local standard deviation sigma_xy.
-    b : float
-        Weight for local mean m_xy (or global mean m_G).
-    mode : str
-        'threshold' -> T_xy = a * sigma_xy + b * mean_term; g = 255 if f > T_xy else 0
-        'predicate' -> g = 255 if (f > a * sigma_xy) and (f > b * mean_term) else 0
-    use_global_mean : bool
-        If True, replace local mean m_xy with global image mean m_G.
-
     Returns
     -------
     binary : np.ndarray (uint8)
@@ -108,65 +94,77 @@ def adaptive_local_statistics_threshold(
     return binary, threshold_map, local_mean, local_std
 
 
-def visualize_results(
+def visualize_slide13_format(
     img: np.ndarray,
     binary: np.ndarray,
     threshold_map: np.ndarray,
     local_mean: np.ndarray,
-    local_std: np.ndarray,
-    window_size: int,
-    a: float,
-    b: float,
-    mode: str,
-    use_global_mean: bool,
+    figure_caption: str = "Figure 1: Adaptive thresholding",
     save_path: Path | None = None,
     show: bool = True,
 ):
-    """Display and save a 2x3 diagnostic visualization comparing local stats & Otsu."""
-    otsu_T, otsu_binary = cv2.threshold(img, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    """
+    Generate the 2x2 visualization matching Slide 13 of Lab 01:
+      - Top-left:     Input Image
+      - Top-right:    Adaptive Thresholding
+      - Bottom-left:  Adaptive Threshold Map (jet colormap + colorbar)
+      - Bottom-right: Local Mean and Threshold Variation (1D profile)
+    with a figure number and name caption at the bottom.
+    """
+    fig, axes = plt.subplots(2, 2, figsize=(13, 9.5))
 
-    fig, axes = plt.subplots(2, 3, figsize=(16, 9))
-    mean_label = "m_G" if use_global_mean else "m_xy"
-    formula = (
-        f"T = {a}*sigma_xy + {b}*{mean_label}"
-        if mode == "threshold"
-        else f"f > {a}*sigma_xy AND f > {b}*{mean_label}"
-    )
-    fig.suptitle(
-        f"Adaptive Thresholding using Local Statistics (window={window_size}x{window_size}, {formula})",
-        fontsize=13,
-        fontweight="bold",
-    )
-
+    # Top-left: Input Image
     axes[0, 0].imshow(img, cmap="gray")
     axes[0, 0].set_title("Input Image")
     axes[0, 0].axis("off")
 
-    im_mean = axes[0, 1].imshow(local_mean, cmap="gray", vmin=0, vmax=255)
-    axes[0, 1].set_title(f"Local Mean (m_xy, {window_size}x{window_size})")
+    # Top-right: Adaptive Thresholding
+    axes[0, 1].imshow(binary, cmap="gray")
+    axes[0, 1].set_title("Adaptive Thresholding")
     axes[0, 1].axis("off")
-    fig.colorbar(im_mean, ax=axes[0, 1], fraction=0.046, pad=0.04)
 
-    im_std = axes[0, 2].imshow(local_std, cmap="magma")
-    axes[0, 2].set_title(f"Local Std Dev (sigma_xy, {window_size}x{window_size})")
-    axes[0, 2].axis("off")
-    fig.colorbar(im_std, ax=axes[0, 2], fraction=0.046, pad=0.04)
-
-    im_t = axes[1, 0].imshow(np.clip(threshold_map, 0, 255), cmap="jet", vmin=0, vmax=255)
-    axes[1, 0].set_title("Adaptive Threshold Map (T_xy)")
+    # Bottom-left: Adaptive Threshold Map
+    im = axes[1, 0].imshow(np.clip(threshold_map, 0, 255), cmap="jet", vmin=0, vmax=255)
+    axes[1, 0].set_title("Adaptive Threshold Map")
     axes[1, 0].axis("off")
-    cbar_t = fig.colorbar(im_t, ax=axes[1, 0], fraction=0.046, pad=0.04)
-    cbar_t.set_label("Threshold Value")
+    cbar = fig.colorbar(im, ax=axes[1, 0], fraction=0.046, pad=0.04)
+    cbar.set_label("Threshold Value")
 
-    axes[1, 1].imshow(binary, cmap="gray")
-    axes[1, 1].set_title("Adaptive Thresholding (Local Statistics)")
-    axes[1, 1].axis("off")
+    # Bottom-right: Local Mean and Threshold Variation (1000 pixels across the middle of the image)
+    h, w = img.shape
+    sample_len = min(1000, img.size)
+    start_idx = min(int(h * 0.6) * w, max(0, img.size - sample_len))
+    end_idx = start_idx + sample_len
 
-    axes[1, 2].imshow(otsu_binary, cmap="gray")
-    axes[1, 2].set_title(f"Otsu's Global Thresholding (T={otsu_T:.0f})")
-    axes[1, 2].axis("off")
+    pixel_profile = img.ravel().astype(np.float64)[start_idx:end_idx]
+    mean_profile = local_mean.ravel()[start_idx:end_idx]
+    thresh_profile = np.clip(threshold_map.ravel()[start_idx:end_idx], 0, 255)
+    idx = np.arange(sample_len)
 
-    plt.tight_layout()
+    axes[1, 1].plot(idx, pixel_profile, color="gray", alpha=0.6, linewidth=1.0, label="Pixel Intensity")
+    axes[1, 1].plot(idx, mean_profile, color="blue", linewidth=1.5, label="Local Mean")
+    axes[1, 1].plot(
+        idx, thresh_profile, color="red", linestyle="--", linewidth=1.5, label="Adaptive Threshold"
+    )
+    axes[1, 1].set_title("Local Mean and Threshold Variation")
+    axes[1, 1].set_xlabel("Pixel Index")
+    axes[1, 1].set_ylabel("Intensity")
+    axes[1, 1].set_ylim(0, 255)
+    axes[1, 1].grid(True, alpha=0.5)
+    axes[1, 1].legend(loc="lower left")
+
+    # Reserve bottom space for the figure caption
+    plt.tight_layout(rect=(0, 0.05, 1, 1))
+    fig.text(
+        0.5,
+        0.015,
+        figure_caption,
+        ha="center",
+        va="bottom",
+        fontsize=14,
+        fontweight="bold",
+    )
+
     if save_path is not None:
         save_path.parent.mkdir(parents=True, exist_ok=True)
         fig.savefig(save_path, dpi=150, bbox_inches="tight")
@@ -178,12 +176,70 @@ def visualize_results(
         plt.close(fig)
 
 
+def process_single_image(
+    img_path: Path,
+    output_dir: Path,
+    window_size: int,
+    a: float,
+    b: float,
+    mode: str,
+    use_global_mean: bool,
+    figure_caption: str,
+    show: bool,
+):
+    img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        raise FileNotFoundError(f"Could not read image at: {img_path}")
+
+    binary, threshold_map, local_mean, local_std = adaptive_local_statistics_threshold(
+        img,
+        window_size=window_size,
+        a=a,
+        b=b,
+        mode=mode,
+        use_global_mean=use_global_mean,
+    )
+
+    print(f"\n--- {img_path.name} ---")
+    print(f"Input image shape      : {img.shape}")
+    print(f"Global mean (m_G)      : {img.mean():.2f}")
+    print(f"Local mean range       : [{local_mean.min():.2f}, {local_mean.max():.2f}]")
+    print(f"Local std dev range    : [{local_std.min():.2f}, {local_std.max():.2f}]")
+    print(f"Threshold map range    : [{threshold_map.min():.2f}, {threshold_map.max():.2f}]")
+    print(
+        f"Foreground pixels (255): {(binary == 255).sum()} / {binary.size} "
+        f"({100.0 * (binary == 255).mean():.2f}%)"
+    )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    binary_path = output_dir / f"{img_path.stem}_local_stats_binary.png"
+    viz_path = output_dir / f"{img_path.stem}_local_stats_result.png"
+
+    cv2.imwrite(str(binary_path), binary)
+    print(f"Saved binary image to  : {binary_path}")
+
+    visualize_slide13_format(
+        img,
+        binary,
+        threshold_map,
+        local_mean,
+        figure_caption=figure_caption,
+        save_path=viz_path,
+        show=show,
+    )
+
+
 def main():
     default_output_dir = Path(__file__).resolve().parent.parent / "output"
     parser = argparse.ArgumentParser(
         description="Homework: Adaptive Thresholding using Local Statistics (Lab 01, Slide 11)"
     )
-    parser.add_argument("--image", "-i", required=True, help="Path to input image")
+    parser.add_argument(
+        "--image",
+        "-i",
+        required=True,
+        help="Path to an input image OR a directory containing input images",
+    )
     parser.add_argument(
         "--window-size",
         "-k",
@@ -194,14 +250,14 @@ def main():
     parser.add_argument(
         "--a",
         type=float,
-        default=0.5,
-        help="Weight for local standard deviation sigma_xy (default: 0.5)",
+        default=0.2,
+        help="Weight for local standard deviation sigma_xy (default: 0.2)",
     )
     parser.add_argument(
         "--b",
         type=float,
-        default=0.9,
-        help="Weight for local/global mean (default: 0.9)",
+        default=0.95,
+        help="Weight for local/global mean (default: 0.95)",
     )
     parser.add_argument(
         "--mode",
@@ -215,56 +271,38 @@ def main():
         help="Use global mean m_G instead of local mean m_xy",
     )
     parser.add_argument(
+        "--figure-caption",
+        default="Figure 1: Adaptive thresholding",
+        help="Caption placed at the bottom of each figure",
+    )
+    parser.add_argument(
         "--output-dir", "-o", type=Path, default=default_output_dir, help="Output directory"
     )
     parser.add_argument("--no-show", action="store_true", help="Do not display matplotlib window")
     args = parser.parse_args()
 
-    img_path = Path(args.image)
-    img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
-    if img is None:
-        raise FileNotFoundError(f"Could not read image at: {img_path}")
+    target = Path(args.image)
+    if target.is_dir():
+        image_paths = sorted(
+            p for p in target.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+        )
+        if not image_paths:
+            raise FileNotFoundError(f"No supported images found in directory: {target}")
+    else:
+        image_paths = [target]
 
-    binary, threshold_map, local_mean, local_std = adaptive_local_statistics_threshold(
-        img,
-        window_size=args.window_size,
-        a=args.a,
-        b=args.b,
-        mode=args.mode,
-        use_global_mean=args.use_global_mean,
-    )
-
-    print(f"Input image shape      : {img.shape}")
-    print(f"Global mean (m_G)      : {img.mean():.2f}")
-    print(f"Local mean range       : [{local_mean.min():.2f}, {local_mean.max():.2f}]")
-    print(f"Local std dev range    : [{local_std.min():.2f}, {local_std.max():.2f}]")
-    print(f"Threshold map range    : [{threshold_map.min():.2f}, {threshold_map.max():.2f}]")
-    print(
-        f"Foreground pixels (255): {(binary == 255).sum()} / {binary.size} "
-        f"({100.0 * (binary == 255).mean():.2f}%)"
-    )
-
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    binary_path = args.output_dir / f"{img_path.stem}_local_stats_binary.png"
-    viz_path = args.output_dir / f"{img_path.stem}_local_stats_result.png"
-
-    cv2.imwrite(str(binary_path), binary)
-    print(f"Saved binary image to: {binary_path}")
-
-    visualize_results(
-        img,
-        binary,
-        threshold_map,
-        local_mean,
-        local_std,
-        window_size=args.window_size,
-        a=args.a,
-        b=args.b,
-        mode=args.mode,
-        use_global_mean=args.use_global_mean,
-        save_path=viz_path,
-        show=not args.no_show,
-    )
+    for img_path in image_paths:
+        process_single_image(
+            img_path=img_path,
+            output_dir=args.output_dir,
+            window_size=args.window_size,
+            a=args.a,
+            b=args.b,
+            mode=args.mode,
+            use_global_mean=args.use_global_mean,
+            figure_caption=args.figure_caption,
+            show=not args.no_show,
+        )
 
 
 if __name__ == "__main__":
