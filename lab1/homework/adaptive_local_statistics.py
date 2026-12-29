@@ -121,7 +121,7 @@ def visualize_slide13_format(
       - Bottom-right: Local Mean and Threshold Variation (1D profile)
     with a figure number and name caption at the bottom.
     """
-    fig, axes = plt.subplots(2, 2, figsize=(13, 9.5))
+    fig, axes = plt.subplots(2, 2, figsize=(13, 10.2))
 
     disp_img = _downsample_for_display(img)
     disp_binary = _downsample_for_display(binary)
@@ -192,15 +192,16 @@ def visualize_slide13_format(
     axes[1, 1].grid(True, linestyle=":", alpha=0.6)
     axes[1, 1].legend(loc="best", frameon=True, facecolor="white", framealpha=0.92, fontsize=9.5)
 
-    # Reserve generous top margin (for printing/attaching to lab report) and bottom space for caption
-    plt.tight_layout(rect=(0.02, 0.06, 0.98, 0.88))
+    # Reserve generous top margin (for printing/attaching to lab report),
+    # clear vertical gap between top and bottom rows, and bottom space for caption
+    plt.tight_layout(rect=(0.02, 0.055, 0.98, 0.89), h_pad=3.6, w_pad=2.5)
     fig.text(
         0.5,
-        0.02,
+        0.018,
         figure_caption,
         ha="center",
         va="bottom",
-        fontsize=14,
+        fontsize=11,
         fontweight="bold",
     )
 
@@ -332,7 +333,11 @@ def main():
     target = Path(args.image)
     if target.is_dir():
         image_paths = sorted(
-            p for p in target.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+            p
+            for p in target.iterdir()
+            if p.is_file()
+            and p.suffix.lower() in IMAGE_EXTENSIONS
+            and not p.stem.endswith(("_local_stats_result", "_local_stats_binary"))
         )
         if not image_paths:
             raise FileNotFoundError(f"No supported images found in directory: {target}")
