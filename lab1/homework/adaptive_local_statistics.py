@@ -192,11 +192,11 @@ def visualize_slide13_format(
     axes[1, 1].grid(True, linestyle=":", alpha=0.6)
     axes[1, 1].legend(loc="best", frameon=True, facecolor="white", framealpha=0.92, fontsize=9.5)
 
-    # Reserve bottom space for the figure caption
-    plt.tight_layout(rect=(0, 0.05, 1, 1))
+    # Reserve generous top margin (for printing/attaching to lab report) and bottom space for caption
+    plt.tight_layout(rect=(0.02, 0.06, 0.98, 0.88))
     fig.text(
         0.5,
-        0.015,
+        0.02,
         figure_caption,
         ha="center",
         va="bottom",
@@ -206,7 +206,7 @@ def visualize_slide13_format(
 
     if save_path is not None:
         save_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(save_path, dpi=150, bbox_inches="tight")
+        fig.savefig(save_path, dpi=150, facecolor="white")
         print(f"Saved visualization to: {save_path}")
 
     if show:
