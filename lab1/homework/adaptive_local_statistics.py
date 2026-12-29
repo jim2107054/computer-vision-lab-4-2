@@ -184,15 +184,7 @@ def visualize_slide13_format(
         zorder=4,
         label="Adaptive Threshold",
     )
-    axes[1, 1].fill_between(
-        idx,
-        mean_profile,
-        thresh_profile,
-        color="#f87171",
-        alpha=0.14,
-        zorder=2,
-    )
-    axes[1, 1].set_title("Local Mean and Threshold Variation", fontsize=12, fontweight="medium")
+    axes[1, 1].set_title("Local Mean and Threshold Variation", fontsize=12)
     axes[1, 1].set_xlabel("Pixel Index (Horizontal Scanline)", fontsize=10)
     axes[1, 1].set_ylabel("Intensity", fontsize=10)
     axes[1, 1].set_xlim(0, sample_len - 1)
