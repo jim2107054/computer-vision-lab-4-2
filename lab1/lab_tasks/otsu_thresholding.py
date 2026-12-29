@@ -1,16 +1,3 @@
-"""
-Lab 01 - Otsu's Thresholding
-Based on CSE 4218: Computer Vision Laboratory (Slides 6-9).
-
-Algorithm:
-1. Compute normalized histogram p_i = n_i / (M * N)
-2. For each candidate threshold t, compute w0 = sum(p_i, i <= t), w1 = 1 - w0
-3. Skip empty classes; compute class means mu0 and mu1
-4. Compute between-class variance sigma_B^2 = w0 * w1 * (mu0 - mu1)^2
-5. Select optimal threshold T* maximizing sigma_B^2
-6. Apply T* to generate the binary image
-"""
-
 import argparse
 from pathlib import Path
 
@@ -19,8 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 
-def otsu_threshold(img: np.ndarray):
-    """Perform Otsu's Thresholding and return (binary_img, T, variances)."""
+def otsu_threshold(img):
     p = cv2.calcHist([img], [0], None, [256], [0, 256]).ravel() / img.size
     levels = np.arange(256, dtype=np.float64)
 
@@ -28,8 +14,7 @@ def otsu_threshold(img: np.ndarray):
     variances = np.zeros(256, dtype=np.float64)
 
     for t in range(255):
-        w0 = p[: t + 1].sum()
-        w1 = p[t + 1 :].sum()
+        w0, w1 = p[: t + 1].sum(), p[t + 1 :].sum()
         if w0 == 0 or w1 == 0:
             continue
         m0 = (levels[: t + 1] * p[: t + 1]).sum() / w0
@@ -43,17 +28,27 @@ def otsu_threshold(img: np.ndarray):
     return output, T, variances
 
 
-def visualize_results(
-    img: np.ndarray,
-    binary: np.ndarray,
-    T: int,
-    variances: np.ndarray,
-    save_path: Path | None = None,
-    show: bool = True,
-):
-    """Generate the 2x2 visualization matching Slide 7."""
-    fig, axes = plt.subplots(2, 2, figsize=(12, 9))
+def main():
+    default_out = Path(__file__).resolve().parent.parent / "output"
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--image", "-i", required=True)
+    parser.add_argument("--output-dir", "-o", type=Path, default=default_out)
+    parser.add_argument("--no-show", action="store_true")
+    args = parser.parse_args()
 
+    img_path = Path(args.image)
+    img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        raise FileNotFoundError(f"Could not read image: {img_path}")
+
+    binary, T, variances = otsu_threshold(img)
+    T_cv, _ = cv2.threshold(img, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    print(f"Manual Otsu T = {T} | OpenCV Otsu T = {T_cv:.0f}")
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(args.output_dir / f"{img_path.stem}_otsu_binary.png"), binary)
+
+    fig, axes = plt.subplots(2, 2, figsize=(12, 9))
     axes[0, 0].imshow(img, cmap="gray")
     axes[0, 0].set_title("Input Image")
     axes[0, 0].axis("off")
@@ -82,46 +77,8 @@ def visualize_results(
     axes[1, 1].legend()
 
     plt.tight_layout()
-    if save_path is not None:
-        save_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(save_path, dpi=150, bbox_inches="tight")
-        print(f"Saved visualization to: {save_path}")
-
-    if show:
-        plt.show()
-    else:
-        plt.close(fig)
-
-
-def main():
-    default_output_dir = Path(__file__).resolve().parent.parent / "output"
-    parser = argparse.ArgumentParser(description="Otsu's Thresholding (Lab 01)")
-    parser.add_argument("--image", "-i", required=True, help="Path to input image")
-    parser.add_argument(
-        "--output-dir", "-o", type=Path, default=default_output_dir, help="Output directory"
-    )
-    parser.add_argument("--no-show", action="store_true", help="Do not display matplotlib window")
-    args = parser.parse_args()
-
-    img_path = Path(args.image)
-    img = cv2.imread(str(img_path), cv2.IMREAD_GRAYSCALE)
-    if img is None:
-        raise FileNotFoundError(f"Could not read image at: {img_path}")
-
-    binary, T, variances = otsu_threshold(img)
-    T_cv, _ = cv2.threshold(img, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-
-    print(f"Manual Otsu Threshold : {T}")
-    print(f"OpenCV Otsu Threshold : {T_cv:.0f}")
-
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    binary_path = args.output_dir / f"{img_path.stem}_otsu_binary.png"
-    viz_path = args.output_dir / f"{img_path.stem}_otsu_result.png"
-
-    cv2.imwrite(str(binary_path), binary)
-    print(f"Saved binary image to: {binary_path}")
-
-    visualize_results(img, binary, T, variances, save_path=viz_path, show=not args.no_show)
+    fig.savefig(args.output_dir / f"{img_path.stem}_otsu_result.png", dpi=150, facecolor="white")
+    plt.show() if not args.no_show else plt.close(fig)
 
 
 if __name__ == "__main__":
