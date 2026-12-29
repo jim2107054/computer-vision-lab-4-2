@@ -94,6 +94,16 @@ def adaptive_local_statistics_threshold(
     return binary, threshold_map, local_mean, local_std
 
 
+def _downsample_for_display(arr: np.ndarray, max_dim: int = 1200) -> np.ndarray:
+    """Downsample large arrays purely for matplotlib display to avoid excessive memory usage."""
+    h, w = arr.shape[:2]
+    scale = min(1.0, max_dim / max(h, w))
+    if scale < 1.0:
+        new_size = (max(1, int(w * scale)), max(1, int(h * scale)))
+        return cv2.resize(arr, new_size, interpolation=cv2.INTER_AREA)
+    return arr
+
+
 def visualize_slide13_format(
     img: np.ndarray,
     binary: np.ndarray,
@@ -113,45 +123,82 @@ def visualize_slide13_format(
     """
     fig, axes = plt.subplots(2, 2, figsize=(13, 9.5))
 
+    disp_img = _downsample_for_display(img)
+    disp_binary = _downsample_for_display(binary)
+    disp_tmap = _downsample_for_display(np.clip(threshold_map, 0, 255).astype(np.float32))
+
     # Top-left: Input Image
-    axes[0, 0].imshow(img, cmap="gray")
+    axes[0, 0].imshow(disp_img, cmap="gray")
     axes[0, 0].set_title("Input Image")
     axes[0, 0].axis("off")
 
     # Top-right: Adaptive Thresholding
-    axes[0, 1].imshow(binary, cmap="gray")
+    axes[0, 1].imshow(disp_binary, cmap="gray")
     axes[0, 1].set_title("Adaptive Thresholding")
     axes[0, 1].axis("off")
 
     # Bottom-left: Adaptive Threshold Map
-    im = axes[1, 0].imshow(np.clip(threshold_map, 0, 255), cmap="jet", vmin=0, vmax=255)
+    im = axes[1, 0].imshow(disp_tmap, cmap="jet", vmin=0, vmax=255)
     axes[1, 0].set_title("Adaptive Threshold Map")
     axes[1, 0].axis("off")
     cbar = fig.colorbar(im, ax=axes[1, 0], fraction=0.046, pad=0.04)
     cbar.set_label("Threshold Value")
 
-    # Bottom-right: Local Mean and Threshold Variation (1000 pixels across the middle of the image)
+    # Bottom-right: Local Mean and Threshold Variation
+    # Sample 1000 evenly spaced points across a full horizontal scanline passing through the subject
+    # so the entire image width (and both curves) are clearly visible regardless of resolution.
     h, w = img.shape
-    sample_len = min(1000, img.size)
-    start_idx = min(int(h * 0.6) * w, max(0, img.size - sample_len))
-    end_idx = start_idx + sample_len
+    row_y = int(h * 0.55)
+    sample_len = min(1000, w)
+    col_indices = np.linspace(0, w - 1, sample_len).astype(int)
 
-    pixel_profile = img.ravel().astype(np.float64)[start_idx:end_idx]
-    mean_profile = local_mean.ravel()[start_idx:end_idx]
-    thresh_profile = np.clip(threshold_map.ravel()[start_idx:end_idx], 0, 255)
+    pixel_profile = img[row_y, col_indices].astype(np.float64)
+    mean_profile = local_mean[row_y, col_indices]
+    thresh_profile = np.clip(threshold_map[row_y, col_indices], 0, 255)
     idx = np.arange(sample_len)
 
-    axes[1, 1].plot(idx, pixel_profile, color="gray", alpha=0.6, linewidth=1.0, label="Pixel Intensity")
-    axes[1, 1].plot(idx, mean_profile, color="blue", linewidth=1.5, label="Local Mean")
     axes[1, 1].plot(
-        idx, thresh_profile, color="red", linestyle="--", linewidth=1.5, label="Adaptive Threshold"
+        idx,
+        pixel_profile,
+        color="#9ca3af",
+        alpha=0.45,
+        linewidth=0.9,
+        zorder=1,
+        label="Pixel Intensity",
     )
-    axes[1, 1].set_title("Local Mean and Threshold Variation")
-    axes[1, 1].set_xlabel("Pixel Index")
-    axes[1, 1].set_ylabel("Intensity")
+    axes[1, 1].plot(
+        idx,
+        mean_profile,
+        color="#1d4ed8",
+        linewidth=2.2,
+        zorder=3,
+        label="Local Mean",
+    )
+    axes[1, 1].plot(
+        idx,
+        thresh_profile,
+        color="#dc2626",
+        linestyle="--",
+        linewidth=2.2,
+        dashes=(5, 3),
+        zorder=4,
+        label="Adaptive Threshold",
+    )
+    axes[1, 1].fill_between(
+        idx,
+        mean_profile,
+        thresh_profile,
+        color="#f87171",
+        alpha=0.14,
+        zorder=2,
+    )
+    axes[1, 1].set_title("Local Mean and Threshold Variation", fontsize=12, fontweight="medium")
+    axes[1, 1].set_xlabel("Pixel Index (Horizontal Scanline)", fontsize=10)
+    axes[1, 1].set_ylabel("Intensity", fontsize=10)
+    axes[1, 1].set_xlim(0, sample_len - 1)
     axes[1, 1].set_ylim(0, 255)
-    axes[1, 1].grid(True, alpha=0.5)
-    axes[1, 1].legend(loc="lower left")
+    axes[1, 1].grid(True, linestyle=":", alpha=0.6)
+    axes[1, 1].legend(loc="best", frameon=True, facecolor="white", framealpha=0.92, fontsize=9.5)
 
     # Reserve bottom space for the figure caption
     plt.tight_layout(rect=(0, 0.05, 1, 1))
@@ -179,7 +226,7 @@ def visualize_slide13_format(
 def process_single_image(
     img_path: Path,
     output_dir: Path,
-    window_size: int,
+    window_size: int | None,
     a: float,
     b: float,
     mode: str,
@@ -191,16 +238,25 @@ def process_single_image(
     if img is None:
         raise FileNotFoundError(f"Could not read image at: {img_path}")
 
+    # Auto-scale odd window size (~2.5% of max dimension, minimum 15) if not explicitly specified
+    if window_size is None:
+        k = max(15, int(round(max(img.shape) * 0.025)))
+        if k % 2 == 0:
+            k += 1
+        effective_k = k
+    else:
+        effective_k = window_size
+
     binary, threshold_map, local_mean, local_std = adaptive_local_statistics_threshold(
         img,
-        window_size=window_size,
+        window_size=effective_k,
         a=a,
         b=b,
         mode=mode,
         use_global_mean=use_global_mean,
     )
 
-    print(f"\n--- {img_path.name} ---")
+    print(f"\n--- {img_path.name} (window={effective_k}x{effective_k}, a={a}, b={b}) ---")
     print(f"Input image shape      : {img.shape}")
     print(f"Global mean (m_G)      : {img.mean():.2f}")
     print(f"Local mean range       : [{local_mean.min():.2f}, {local_mean.max():.2f}]")
@@ -244,20 +300,20 @@ def main():
         "--window-size",
         "-k",
         type=int,
-        default=15,
-        help="Odd neighborhood window size k for k x k local statistics (default: 15)",
+        default=None,
+        help="Odd neighborhood window size k for k x k local statistics (default: auto ~2.5%% of image size, min 15)",
     )
     parser.add_argument(
         "--a",
         type=float,
-        default=0.2,
-        help="Weight for local standard deviation sigma_xy (default: 0.2)",
+        default=0.35,
+        help="Weight for local standard deviation sigma_xy (default: 0.35)",
     )
     parser.add_argument(
         "--b",
         type=float,
-        default=0.95,
-        help="Weight for local/global mean (default: 0.95)",
+        default=0.82,
+        help="Weight for local/global mean (default: 0.82)",
     )
     parser.add_argument(
         "--mode",
